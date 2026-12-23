@@ -7,7 +7,15 @@
 - **`master` —— 纯上游同步分支。** 内容与上游 `wukongdaily/ImmortalWrt-ImageBuilder` 的 `master` 完全一致,**不承载任何个人定制**。它只用于跟踪上游,便于低冲突同步。日常构建固件请使用 `custom`,不要用 `master`。
 - **`custom` —— 个人定制分支。** 从 `master` 派生,仅叠加下述 25.12.x 软件包定制。构建定制固件、发布产物都在此分支进行。
 
-上游与本 fork 的默认分支均为 `master`。
+上游默认分支为 `master`。本 fork 应将默认分支设为 `custom`，仓库内的定制 PR 以 `custom` 为目标。发布固件前仍须核对所选分支，两个分支共用同一发布标签（见第 5 节）。
+
+在 GitHub 的 Settings → General → Default branch 中切换默认分支，无需重命名分支。用下列命令核对远端设置，并刷新已有克隆的 `origin/HEAD`。这不会切换当前工作分支。
+
+```bash
+git ls-remote --symref origin HEAD
+git fetch origin
+git remote set-head origin -a
+```
 
 ## 2. 个人定制(仅 25.12.x)
 
@@ -144,15 +152,18 @@ sysupgrade -l | grep -E 'wg-site\.key|sing-box/|config/singbox'  # 复查
 
 ```bash
 # 1) 拉取上游最新
+git fetch origin
 git fetch upstream master
 
 # 2) master 对齐上游(master 是纯镜像,直接快进到上游)
-git checkout master
+git switch master  # 仅有远端分支时可用 git switch --track origin/master
+git merge --ff-only origin/master
 git merge --ff-only upstream/master   # 若快进失败,说明 master 被误改,应排查而非强推
 git push origin master
 
 # 3) 把更新后的 master 整合进 custom(优先普通 merge)
-git checkout custom
+git switch custom
+git merge --ff-only origin/custom
 git merge master
 #   若 shell/apk-custom-packages.sh 冲突:在 custom 上解决,保留本 fork 定制块的语义,
 #   不要把定制反向合进 master。
@@ -164,7 +175,7 @@ git push origin custom
 说明:
 - `master` 与上游保持纯镜像,正常应是快进;不要用 `--force` 把定制带上 `master`。
 - `custom` 采用普通 `merge` 而非 `rebase`,避免对已共享分支重写历史、需强制推送。
-- 必要时按第 6 节重新触发一次构建验证。
+- 需要发布固件时按第 4 节手动构建，注意第 5 节的覆盖风险。
 
 ## 4. 从 `custom` 构建 25.12.x 固件
 
@@ -185,13 +196,19 @@ git push origin custom
 - **Docker 开关的实际生效路径**:`build25.sh` 依据 `INCLUDE_DOCKER` 环境变量加入 `luci-i18n-dockerman-zh-cn`;而工作流中 `echo '… docker' >> shell/custom-packages.sh` 一步针对的是 opkg 清单(25.12.x 的 `build25.sh` 并不读取它),对 25.12.x 而言是无副作用的遗留步骤。此为**上游既有行为**,与本 fork 定制无关,本轮不修改。
 - 工作流的发布机制沿用上游设计,本 fork **不修改**上游工作流。
 
-## 6. 完成状态与验证证据(多轮核验:2026-10-21 / 2026-10-29 / 2026-11-01)
+## 6. 分支自检与历史验证记录
 
-> 下列 SHA、领先/落后数量与 Release 资产均为**本次核验时点**的状态;后续同步上游后,请以 `git`/`gh` 实测为准,勿将其当作当前实时值。
+**A. 核对当前分支关系**
 
-**A. 分支规范化 —— 已完成**
-- `master` 纯上游:`origin/master == upstream/master == c2744d7`(ahead/behind **0/0**,tree 完全一致)。此 SHA 稳定,不受本轮收尾影响。
-- `custom` 从规范化后的 `master` 派生,`master` 是其**祖先**;其内容 = `master` + `shell/apk-custom-packages.sh` 的定制行 + `shell/apk-prepare-packages.sh` 的 APK 收集及四个平台共用的 `shell/apk-singbox-admin.py` 面板集成 + `files/lib/upgrade/keep.d/wg-site` + `files/etc/uci-defaults/99-custom.sh` 的网络初始化判断 + `shell/apk-sing-box.sh`(官方 sing-box 集成 helper)及 `rockchip/build25.sh`、`x86-64/build25.sh` 的挂接 + 本 `FORK.md` 维护文档。`custom` 的**头条 SHA 与领先提交数会随文档提交而推进**,请以 `git rev-parse custom`、`git rev-list --left-right --count master...custom` 实测为准,本文不硬编码,以免收尾后再漂移。
+在配置了 `origin`（本 fork）和 `upstream`（上游）的克隆中执行。同步完成后，两个 `master` 的提交应相同，最后一行左侧计数应为 0，表示 `custom` 已包含本仓库 `master` 的全部提交。
+
+```bash
+git fetch origin
+git fetch upstream master
+git rev-parse origin/master upstream/master
+git rev-list --left-right --count origin/master...origin/custom
+```
+
 - 历史备份见第 7 节,已在任何历史改写之前推送并验证,备份分支/标签均指向 `990b069`(稳定)。
 
 **B. 代码 / Git 状态 —— 已独立核验(通过)**
