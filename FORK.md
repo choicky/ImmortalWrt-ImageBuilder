@@ -23,7 +23,7 @@ git remote set-head origin -a
 定制只涉及五处,且都只存在于 `custom` 分支:
 
 1. **`shell/apk-custom-packages.sh`** —— 取消 Aurora 主题行、PassWall 行的注释(原有定制),并新增 WireGuard / ZeroTier / luci-app-singbox-admin 三行。
-2. **`prepare_custom_apks`** 在 `shell/apk-custom-packages.sh` 中定义，先调用 `shell/apk-prepare-packages.sh` 收集第三方 APK。选中面板时再调用 `shell/apk-singbox-admin.py` 下载上游最新稳定版，详见下文。
+2. **`prepare_custom_apks`** 在 `shell/apk-custom-packages.sh` 中定义，先调用 `shell/apk-prepare-packages.sh` 收集第三方 APK。选中面板时再调用 `shell/apk-singbox-admin.py` 下载插件 fork 最新稳定版，详见下文。
 3. **`files/lib/upgrade/keep.d/wg-site`** —— 新增文件,只声明三条 sysupgrade 保留路径。它不含任何密钥内容、不含设备运行配置,可安全入库。
 4. **`files/etc/uci-defaults/99-custom.sh`** —— 上游的首次启动脚本(经工作流 `-v …/files` 挂载进镜像),本 fork 只改其中的 WAN 与 LAN 初始化判断,见「首次启动脚本(99-custom.sh)的网络初始化」。
 5. **官方 sing-box 自动集成(2026-11 新增)** —— 共享辅助脚本 `shell/apk-sing-box.sh`,由 `rockchip/build25.sh` 与 `x86-64/build25.sh` 在 `make image` 前调用(机制见「官方 sing-box 自动集成」)。其余平台脚本未挂接此机制。
@@ -44,7 +44,7 @@ CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-theme-aurora luci-app-aurora-config luci-
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES xray-core sing-box hysteria luci-i18n-passwall-zh-cn"
 # R3S/R4S 原生 WireGuard 中转节点与 ZeroTier 备用路由
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES kmod-wireguard wireguard-tools zerotier luci-app-zerotier"
-# sing-box Web 管理面板，构建时获取上游最新稳定版
+# sing-box Web 管理面板，构建时获取插件 fork 最新稳定版
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-singbox-admin"
 ```
 
@@ -129,7 +129,7 @@ sysupgrade -l | grep -E 'wg-site\.key|sing-box/|config/singbox'  # 复查
 
 ### luci-app-singbox-admin(第三方 APK:来源、版本、投放)
 
-- **来源与版本。** 四个平台的 25.12 构建在选中面板时各查询一次 `yukiinagato/luci-app-singbox-admin/releases/latest`。只接受非草稿、非预发布的 `vX.Y.Z`，且必须有唯一对应的 `luci-app-singbox-admin_X.Y.Z-rN_all.apk`。上游尚未发布的修改不会进入固件。
+- **来源与版本。** 四个平台的 25.12 构建在选中面板时各查询一次 `choicky/luci-app-singbox-admin/releases/latest`。只接受非草稿、非预发布的 `vX.Y.Z-rN`，且必须有唯一对应的 `luci-app-singbox-admin_X.Y.Z-rN_all.apk`。标签与 APK 的版本及修订号必须一致。只有插件 fork 正式发布后，下一次构建才会采用新版。sing-box 核心继续从 SagerNet 获取。
 - **下载与校验。** 构建容器需有 Python 3（仅标准库）与 curl。脚本核对发布地址并使用同一资产的 SHA-256 验证下载内容，校验后写入 `packages/luci-app-singbox-admin-X.Y.Z-rN.apk` 供 ImageBuilder 建索引。构建日志记录 URL 和摘要。
 - **构建后核验。** `make image` 完成后逐份核对本次生成的 manifest 中的完整版本（含修订号）。API 请求重试后仍失败、资产或摘要缺失、校验不通过、清单缺失或版本不符均终止构建，不回退到旧版。以下包内容及依赖说明以已实测的 4.1.1-r1 为准。
 - **依赖可满足。** APK 声明依赖 `luci-base`、`sing-box`、`nftables`;`sing-box` 已在本清单的 PassWall 行内,`nftables` 由 ImmortalWrt 默认镜像(firewall4)提供。
