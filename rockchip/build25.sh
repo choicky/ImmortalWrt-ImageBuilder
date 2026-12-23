@@ -36,7 +36,7 @@ else
 
   echo "✅ Run files copied to extra-packages:"
   # 解压并拷贝apk到packages目录
-  sh shell/apk-prepare-packages.sh
+  prepare_custom_apks || exit 1
   ls -lah /home/build/immortalwrt/packages/
 fi
 
@@ -138,6 +138,10 @@ if [ -n "$SB_VERSION" ]; then
         exit 1
     fi
     echo "✅ 已核验固件内 sing-box 版本: $SB_INSTALLED (官方)"
+fi
+
+if [ -n "$ADMIN_VERSION" ]; then
+    python3 shell/apk-singbox-admin.py verify "$ADMIN_VERSION" || exit 1
 fi
 
 echo "$(date '+%Y-%m-%d %H:%M:%S') - Build completed successfully."

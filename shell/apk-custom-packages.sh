@@ -43,7 +43,7 @@ CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-theme-aurora luci-app-aurora-config luci-
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES xray-core sing-box hysteria luci-i18n-passwall-zh-cn"
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-openclash luci-compat kmod-tun kmod-inet-diag kmod-nft-tproxy bash curl ip-full unzip"
 # choicky 定制:sing-box Web 管理面板。APK 不在任何仓库 feed 内,由
-# shell/apk-prepare-packages.sh 按固定版本下载到 packages/(见该脚本)。
+# shell/apk-singbox-admin.py 下载并校验上游最新稳定版。
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-singbox-admin"
 # VPN
 # choicky 定制:R3S/R4S 原生 WireGuard 中转节点。wireguard-tools 自带
@@ -199,3 +199,13 @@ CUSTOM_PACKAGES="$CUSTOM_PACKAGES zerotier luci-app-zerotier"
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-wifischedule-zh-cn"
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-xinetd-zh-cn"
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-xlnetacc-zh-cn"
+
+# 四个 25.12 构建入口共用。只在选中面板时请求 Release。
+ADMIN_VERSION=""
+prepare_custom_apks() {
+    sh shell/apk-prepare-packages.sh || return 1
+    if [[ " $CUSTOM_PACKAGES " == *" luci-app-singbox-admin "* ]]; then
+        ADMIN_VERSION="$(python3 shell/apk-singbox-admin.py prepare)" || return 1
+        echo "面板目标版本: $ADMIN_VERSION"
+    fi
+}
