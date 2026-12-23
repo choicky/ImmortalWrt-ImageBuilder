@@ -43,7 +43,7 @@ CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-theme-aurora luci-app-aurora-config luci-
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES xray-core sing-box hysteria luci-i18n-passwall-zh-cn"
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-openclash luci-compat kmod-tun kmod-inet-diag kmod-nft-tproxy bash curl ip-full unzip"
 # choicky 定制:sing-box Web 管理面板。APK 不在任何仓库 feed 内,由
-# shell/apk-singbox-admin.py 下载并校验上游最新稳定版。
+# shell/apk-singbox-admin.py 下载并校验choicky 插件 fork 最新稳定版。
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-singbox-admin"
 # VPN
 # choicky 定制:R3S/R4S 原生 WireGuard 中转节点。wireguard-tools 自带

@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 PACKAGE = "luci-app-singbox-admin"
-REPO = f"yukiinagato/{PACKAGE}"
+REPO = f"choicky/{PACKAGE}"
 
 
 def fetch(url):
@@ -20,10 +20,10 @@ def fetch(url):
 def prepare():
     release = json.loads(fetch(f"https://api.github.com/repos/{REPO}/releases/latest"))
     tag = release["tag_name"]
-    if release["draft"] or release["prerelease"] or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+    if release["draft"] or release["prerelease"] or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+", tag):
         sys.exit(f"{PACKAGE}: expected a stable release, got {tag}")
 
-    pattern = re.compile(rf"{PACKAGE}_({re.escape(tag[1:])}-r[0-9]+)_all\.apk")
+    pattern = re.compile(rf"{PACKAGE}_({re.escape(tag[1:])})_all\.apk")
     candidates = []
     for asset in release["assets"]:
         match = pattern.fullmatch(asset["name"])
