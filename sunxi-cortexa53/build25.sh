@@ -36,7 +36,7 @@ else
 
   echo "✅ Run files copied to extra-packages:"
   # 解压并拷贝apk到packages目录
-  sh shell/apk-prepare-packages.sh
+  prepare_custom_apks || exit 1
   ls -lah /home/build/immortalwrt/packages/
 fi
 
@@ -112,6 +112,10 @@ make image PROFILE=$PROFILE PACKAGES="$PACKAGES" FILES="/home/build/immortalwrt/
 if [ $? -ne 0 ]; then
     echo "$(date '+%Y-%m-%d %H:%M:%S') - Error: Build failed!"
     exit 1
+fi
+
+if [ -n "$ADMIN_VERSION" ]; then
+    python3 shell/apk-singbox-admin.py verify "$ADMIN_VERSION" || exit 1
 fi
 
 echo "$(date '+%Y-%m-%d %H:%M:%S') - Build completed successfully."

@@ -15,7 +15,7 @@
 定制只涉及五处,且都只存在于 `custom` 分支:
 
 1. **`shell/apk-custom-packages.sh`** —— 取消 Aurora 主题行、PassWall 行的注释(原有定制),并新增 WireGuard / ZeroTier / luci-app-singbox-admin 三行。
-2. **`shell/apk-prepare-packages.sh`** —— 在原有"收集 .run 解包出的 .apk"之后追加一段:按固定版本下载 `luci-app-singbox-admin` 的 APK 到 `packages/`,改名成 `<name>-<version>.apk` 并校验 SHA-256。只影响 APK 收集,不参与其它包的解析。
+2. **`prepare_custom_apks`** 在 `shell/apk-custom-packages.sh` 中定义，先调用 `shell/apk-prepare-packages.sh` 收集第三方 APK。选中面板时再调用 `shell/apk-singbox-admin.py` 下载上游最新稳定版，详见下文。
 3. **`files/lib/upgrade/keep.d/wg-site`** —— 新增文件,只声明三条 sysupgrade 保留路径。它不含任何密钥内容、不含设备运行配置,可安全入库。
 4. **`files/etc/uci-defaults/99-custom.sh`** —— 上游的首次启动脚本(经工作流 `-v …/files` 挂载进镜像),本 fork 只改其中的 WAN 与 LAN 初始化判断,见「首次启动脚本(99-custom.sh)的网络初始化」。
 5. **官方 sing-box 自动集成(2026-11 新增)** —— 共享辅助脚本 `shell/apk-sing-box.sh`,由 `rockchip/build25.sh` 与 `x86-64/build25.sh` 在 `make image` 前调用(机制见「官方 sing-box 自动集成」)。其余平台脚本未挂接此机制。
@@ -36,7 +36,7 @@ CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-theme-aurora luci-app-aurora-config luci-
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES xray-core sing-box hysteria luci-i18n-passwall-zh-cn"
 # R3S/R4S 原生 WireGuard 中转节点与 ZeroTier 备用路由
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES kmod-wireguard wireguard-tools zerotier luci-app-zerotier"
-# sing-box Web 管理面板(第三方固定版本 APK,由 apk-prepare-packages.sh 投放到 packages/)
+# sing-box Web 管理面板，构建时获取上游最新稳定版
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-singbox-admin"
 ```
 
@@ -121,9 +121,9 @@ sysupgrade -l | grep -E 'wg-site\.key|sing-box/|config/singbox'  # 复查
 
 ### luci-app-singbox-admin(第三方 APK:来源、版本、投放)
 
-- **为什么用上游制品。** 本 fork 的 `choicky/luci-app-singbox-admin` 没有 tag、Release,也没有 Actions 制品(2026-10-29 核实),不存在"choicky 仓库可用的稳定 APK";插件源码未做任何修改,直接取上游正式发布。
-- **来源与版本。** `yukiinagato/luci-app-singbox-admin` 的 v4.1.1 Release,`luci-app-singbox-admin_4.1.1-r1_all.apk`(29 674 B,SHA-256 `2fc67133c95c93978c1920e57548f52ad40c10423610220d79f34af9fc174410`,arch `noarch`)。URL 与 SHA-256 固定写在 `shell/apk-prepare-packages.sh`,不跟随 `latest`。
-- **文件名必须改。** ImageBuilder 用 `apk mkndx` 为 `packages/*.apk` 建索引,安装时按 `<name>-<version>.apk` 找文件;把上游的 `…_4.1.1-r1_all.apk` 原名放进去会报 `package mentioned in index not found`。脚本因此落盘为 `luci-app-singbox-admin-4.1.1-r1.apk`。
+- **来源与版本。** 四个平台的 25.12 构建在选中面板时各查询一次 `yukiinagato/luci-app-singbox-admin/releases/latest`。只接受非草稿、非预发布的 `vX.Y.Z`，且必须有唯一对应的 `luci-app-singbox-admin_X.Y.Z-rN_all.apk`。上游尚未发布的修改不会进入固件。
+- **下载与校验。** 构建容器需有 Python 3（仅标准库）与 curl。脚本核对发布地址并使用同一资产的 SHA-256 验证下载内容，校验后写入 `packages/luci-app-singbox-admin-X.Y.Z-rN.apk` 供 ImageBuilder 建索引。构建日志记录 URL 和摘要。
+- **构建后核验。** `make image` 完成后逐份核对本次生成的 manifest 中的完整版本（含修订号）。API 请求重试后仍失败、资产或摘要缺失、校验不通过、清单缺失或版本不符均终止构建，不回退到旧版。以下包内容及依赖说明以已实测的 4.1.1-r1 为准。
 - **依赖可满足。** APK 声明依赖 `luci-base`、`sing-box`、`nftables`;`sing-box` 已在本清单的 PassWall 行内,`nftables` 由 ImmortalWrt 默认镜像(firewall4)提供。
 - **签名。** 上游制品未签名。ImageBuilder 建索引时用 `--allow-untrusted` 接收外部 APK,再用本地构建密钥重签 `packages.adb`;安装时校验的是该索引及其中的哈希,因此未签名包可以装入(已用 apk-tools 3.0.8 按同一参数组合实测通过)。
 - **不覆盖现有 sing-box 配置。** 包内只有 `/etc/config/singbox`(面板自身设置)与 `/usr/libexec/singbox-*`、LuCI 静态资源等,不含 `/etc/sing-box/`;sing-box 的 `config.json` 完全不碰。
@@ -191,11 +191,11 @@ git push origin custom
 
 **A. 分支规范化 —— 已完成**
 - `master` 纯上游:`origin/master == upstream/master == c2744d7`(ahead/behind **0/0**,tree 完全一致)。此 SHA 稳定,不受本轮收尾影响。
-- `custom` 从规范化后的 `master` 派生,`master` 是其**祖先**;其内容 = `master` + `shell/apk-custom-packages.sh` 的定制行 + `shell/apk-prepare-packages.sh` 的固定版本 APK 投放 + `files/lib/upgrade/keep.d/wg-site` + `files/etc/uci-defaults/99-custom.sh` 的网络初始化判断 + `shell/apk-sing-box.sh`(官方 sing-box 集成 helper)及 `rockchip/build25.sh`、`x86-64/build25.sh` 的挂接 + 本 `FORK.md` 维护文档。`custom` 的**头条 SHA 与领先提交数会随文档提交而推进**,请以 `git rev-parse custom`、`git rev-list --left-right --count master...custom` 实测为准,本文不硬编码,以免收尾后再漂移。
+- `custom` 从规范化后的 `master` 派生,`master` 是其**祖先**;其内容 = `master` + `shell/apk-custom-packages.sh` 的定制行 + `shell/apk-prepare-packages.sh` 的 APK 收集及四个平台共用的 `shell/apk-singbox-admin.py` 面板集成 + `files/lib/upgrade/keep.d/wg-site` + `files/etc/uci-defaults/99-custom.sh` 的网络初始化判断 + `shell/apk-sing-box.sh`(官方 sing-box 集成 helper)及 `rockchip/build25.sh`、`x86-64/build25.sh` 的挂接 + 本 `FORK.md` 维护文档。`custom` 的**头条 SHA 与领先提交数会随文档提交而推进**,请以 `git rev-parse custom`、`git rev-list --left-right --count master...custom` 实测为准,本文不硬编码,以免收尾后再漂移。
 - 历史备份见第 7 节,已在任何历史改写之前推送并验证,备份分支/标签均指向 `990b069`(稳定)。
 
 **B. 代码 / Git 状态 —— 已独立核验(通过)**
-- `custom` 相对 `master`:**参与构建的改动**为 `shell/apk-custom-packages.sh`(Aurora / PassWall / WireGuard / ZeroTier / sing-box 面板定制行及说明注释)、`shell/apk-prepare-packages.sh`(固定版本 APK 下载 + SHA-256 校验)、`files/lib/upgrade/keep.d/wg-site`(sysupgrade 保留清单,不含密钥或设备配置)、`files/etc/uci-defaults/99-custom.sh`(仅 WAN/LAN 初始化判断)、`shell/apk-sing-box.sh`(官方 sing-box 集成 helper,2026-11 新增)及 `rockchip/build25.sh`、`x86-64/build25.sh` 的挂接;另有本维护文档 `FORK.md`(**不参与构建**)。
+- `custom` 相对 `master`:**参与构建的改动**为 `shell/apk-custom-packages.sh`(Aurora / PassWall / WireGuard / ZeroTier / sing-box 面板定制行及说明注释)、`shell/apk-prepare-packages.sh`(收集 APK)、`shell/apk-singbox-admin.py` 及四个 `build25.sh` 的面板下载与核验、`files/lib/upgrade/keep.d/wg-site`(sysupgrade 保留清单,不含密钥或设备配置)、`files/etc/uci-defaults/99-custom.sh`(仅 WAN/LAN 初始化判断)、`shell/apk-sing-box.sh`(官方 sing-box 集成 helper,2026-11 新增)及 `rockchip/build25.sh`、`x86-64/build25.sh` 的挂接;另有本维护文档 `FORK.md`(**不参与构建**)。
 - `shell/custom-packages.sh` 未被改动 → 24.10.x 及更早不包含本 fork 新增的个人定制。
 - 语法检查(`bash -n` / `sh -n`):`apk-custom-packages.sh`、`custom-packages.sh`、`rockchip/build25.sh`、`apk-prepare-packages.sh`、`apk-sing-box.sh`、`x86-64/build25.sh` 均通过。
 - 运行时解析(非破坏性):
@@ -206,7 +206,7 @@ git push origin custom
   #      luci-app-singbox-admin kmod-wireguard wireguard-tools zerotier luci-app-zerotier
   #      (无重复项)
   ```
-- 调用链:25.12.x 工作流 → 挂载并执行 `rockchip/build25.sh` → `source shell/apk-custom-packages.sh` → `sh shell/apk-prepare-packages.sh`(把第三方 APK 放进 `packages/`)→ (清单含 sing-box 时)`sh shell/apk-sing-box.sh …`(官方包下载+校验+规范名落盘+临时索引预解析,stdout 输出精确版本)→ `make image PACKAGES=…`(ImageBuilder 重建签名 `packages.adb` 后解析安装)→ 构建后从镜像 manifest 核验已装版本。
+- 调用链:25.12.x 工作流 → 挂载并执行 `rockchip/build25.sh` → `source shell/apk-custom-packages.sh` → `prepare_custom_apks`(把第三方 APK 放进 `packages/`)→ (清单含 sing-box 时)`sh shell/apk-sing-box.sh …`(官方包下载+校验+规范名落盘+临时索引预解析,stdout 输出精确版本)→ `make image PACKAGES=…`(ImageBuilder 重建签名 `packages.adb` 后解析安装)→ 构建后从镜像 manifest 核验已装版本。
 
 **C. 软件包依赖 —— 已一手核实(见第 2 节)**
 - 已核实 `luci-i18n-passwall-zh-cn` 经 `luci.mk` 依赖并拉入 `luci-app-passwall` 本体;PassWall run 26.6.2 捆绑本体与全部相关 apk;`geoview` 为本体的传递依赖,会自动包含,无需显式列出。
